@@ -1,5 +1,3 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { RateLimitGuard } from './rate-limit.guard';
 import { RateTier, RATE_LIMIT_TIERS, HIGH_REPUTATION_THRESHOLD } from './rate-tiers';
 
 describe('rate-tiers', () => {
@@ -30,122 +28,10 @@ describe('rate-tiers', () => {
   });
 });
 
-describe('RateLimitGuard with dynamic tiers', () => {
-  let guard: RateLimitGuard;
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [RateLimitGuard],
-    }).compile();
-
-    guard = module.get<RateLimitGuard>(RateLimitGuard);
-  });
-
-  it('should be defined', () => {
-    expect(guard).toBeDefined();
-  });
-
-  describe('determineTier', () => {
-    it('should return ANONYMOUS for unauthenticated requests', () => {
-      const request: any = {
-        ip: '127.0.0.1',
-        method: 'GET',
-        url: '/api/test',
-        route: { path: '/api/test' },
-        headers: {},
-        connection: { remoteAddress: '127.0.0.1' },
-        user: undefined,
-      };
-
-      const tier = guard['determineTier'](request);
-      expect(tier).toBe(RateTier.ANONYMOUS);
-    });
-
-    it('should return AUTHENTICATED for authenticated user with low reputation', () => {
-      const request: any = {
-        ip: '127.0.0.1',
-        method: 'GET',
-        url: '/api/test',
-        route: { path: '/api/test' },
-        headers: {},
-        connection: { remoteAddress: '127.0.0.1' },
-        user: { address: 'WALLET_ADDRESS_LOW_REP' },
-      };
-
-      const tier = guard['determineTier'](request);
-      expect(tier).toBe(RateTier.AUTHENTICATED);
-    });
-
-    it('should return HIGH_REPUTATION for authenticated user with high reputation', () => {
-      const request: any = {
-        ip: '127.0.0.1',
-        method: 'GET',
-        url: '/api/test',
-        route: { path: '/api/test' },
-        headers: {},
-        connection: { remoteAddress: '127.0.0.1' },
-        user: { address: 'WALLET_ADDRESS_HIGH_REP' },
-      };
-
-      const tier = guard['determineTier'](request);
-      expect(tier).toBe(RateTier.HIGH_REPUTATION);
-    });
-  });
-
-  describe('setRateLimitHeaders', () => {
-    it('should set RateLimit-* headers on response reflecting bucket state', () => {
-      const mockResponse = {
-        setHeader: jest.fn(),
-      };
-
-      const decisions: Array<[number, number]> = [[1, 299]];
-
-      guard['setRateLimitHeaders'](mockResponse, RateTier.AUTHENTICATED, RATE_TIER_CONFIGS[RateTier.AUTHENTICATED], decisions);
-
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Limit', '300');
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Remaining', '299');
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Reset', '0');
-    });
-
-    it('should decrease RateLimit-Remaining across consecutive requests', () => {
-      const mockResponse = {
-        setHeader: jest.fn(),
-      };
-
-      guard['setRateLimitHeaders'](mockResponse, RateTier.AUTHENTICATED, RATE_TIER_CONFIGS[RateTier.AUTHENTICATED], [[1, 250]]);
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Remaining', '250');
-
-      guard['setRateLimitHeaders'](mockResponse, RateTier.AUTHENTICATED, RATE_TIER_CONFIGS[RateTier.AUTHENTICATED], [[1, 249]]);
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Remaining', '249');
-    });
-
-    it('should use the tighter (lower-remaining) decision when multiple identities exist', () => {
-      const mockResponse = {
-        setHeader: jest.fn(),
-      };
-
-      // IP bucket has 280 tokens remaining, wallet bucket has 150 tokens remaining
-      const decisions: Array<[number, number]> = [[1, 280], [1, 150]];
-
-      guard['setRateLimitHeaders'](mockResponse, RateTier.AUTHENTICATED, RATE_TIER_CONFIGS[RateTier.AUTHENTICATED], decisions);
-
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Limit', '300');
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Remaining', '150');
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Reset', '0');
-    });
-
-    it('should handle rate limit exceeded case and reflect script retryAfter', () => {
-      const mockResponse = {
-        setHeader: jest.fn(),
-      };
-
-      const decisions: Array<[number, number]> = [[0, 30]]; // denied, retry after 30s
-
-      guard['setRateLimitHeaders'](mockResponse, RateTier.ANONYMOUS, RATE_TIER_CONFIGS[RateTier.ANONYMOUS], decisions);
-
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Limit', '60');
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Remaining', '0');
-      expect(mockResponse.setHeader).toHaveBeenCalledWith('RateLimit-Reset', '30');
-    });
-  });
-});
+// The dynamic-tier-selection and setRateLimitHeaders() coverage that used to live in this
+// file (#1040) relied on a `determineTier()` private method and a `RATE_TIER_CONFIGS` table
+// that no longer exist — tier selection is now inlined into RateLimitGuard.canActivate(),
+// and getTierConfig() reads RATE_LIMIT_TIERS directly (see rate-limit.guard.ts). That
+// coverage already lives, correctly, in rate-limit.guard.spec.ts (including its own
+// "tier config fallback for unmapped routes (#1040)" suite) and
+// rate-limit.redis-integration.spec.ts, so it is not duplicated here.
