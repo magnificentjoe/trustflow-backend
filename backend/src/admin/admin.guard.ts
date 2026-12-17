@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { SanitizedLogger } from '../common/logging/sanitized-logger';
 import { config, JWT_AUDIENCE } from '../config/env.config';
+import { maskIdentity } from '../common/rate-limit/rate-limit.guard';
 import { normalizeAdminAddress, parseAdminAddresses } from './admin-addresses.util';
 import { AdminAddressRegistryService } from './admin-address-registry.service';
 
@@ -50,7 +51,9 @@ export class AdminGuard implements CanActivate {
     // audience verification, so this route's safety never rests solely on neither check
     // ever having a gap.
     if (user?.aud !== JWT_AUDIENCE) {
-      this.logger.warn(`Admin access denied (audience mismatch) for ${address ?? 'unauthenticated caller'}`);
+      this.logger.warn(
+        `Admin access denied (audience mismatch) for ${address ? maskIdentity(address) : 'unauthenticated caller'}`,
+      );
       throw new ForbiddenException('Admin access required');
     }
 
@@ -61,7 +64,9 @@ export class AdminGuard implements CanActivate {
       : false;
 
     if (!isAdmin) {
-      this.logger.warn(`Admin access denied for ${address ?? 'unauthenticated caller'}`);
+      this.logger.warn(
+        `Admin access denied for ${address ? maskIdentity(address) : 'unauthenticated caller'}`,
+      );
       throw new ForbiddenException('Admin access required');
     }
 
