@@ -369,4 +369,33 @@ describeIfRedis('RateLimitGuard (Redis integration)', () => {
     const tokensAfterNewAttempt = await redis.hget(bucketKey, 'tokens');
     expect(Number(tokensAfterNewAttempt)).toBeLessThan(Number(tokensAfterRetry));
   });
+
+  it('replays a cached rejection too, without double-recording the abuse hit it caused (#1039)', async () => {
+    // Same resend scenario as above, but on the empty-bucket/rejection branch — only the
+    // allowed-decision path was covered before; a resend of a request that was itself
+    // rejected must replay that rejection rather than recording a second abuse-ZSET entry.
+    const fixedAttemptId = 'fixed-attempt-id-for-rejection-retry-test';
+    const mockedRandomUUID = crypto.randomUUID as jest.Mock;
+
+    const rejectionGuard = await makeGuard(redis, { points: 1, duration: 60 });
+    const { context } = mockContext({ ip: '10.0.0.10' });
+    const abuseKey = 'ratelimit:{ip:10.0.0.10:get:_test}:abuse';
+
+    // Exhaust the single-token bucket with a real attempt.
+    await expect(rejectionGuard.canActivate(context)).resolves.toBe(true);
+
+    // The next call is the rejection whose decision gets cached and whose resend we're
+    // about to simulate.
+    mockedRandomUUID.mockReturnValueOnce(fixedAttemptId).mockReturnValueOnce(fixedAttemptId);
+
+    await expect(rejectionGuard.canActivate(context)).rejects.toThrow(HttpException);
+    const abuseCountAfterFirst = await redis.zcard(abuseKey);
+
+    // Resend with the same attemptId as the rejection above — must replay the cached
+    // rejection instead of re-running the script and recording a second abuse hit.
+    await expect(rejectionGuard.canActivate(context)).rejects.toThrow(HttpException);
+    const abuseCountAfterRetry = await redis.zcard(abuseKey);
+
+    expect(abuseCountAfterRetry).toBe(abuseCountAfterFirst);
+  });
 });
