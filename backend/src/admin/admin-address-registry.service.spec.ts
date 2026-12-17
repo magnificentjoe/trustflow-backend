@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Keypair } from '@stellar/stellar-sdk';
 import { AdminAddressRegistryService } from './admin-address-registry.service';
 import { REDIS_CLIENT } from '../common/redis/redis.module';
 import { makeFakeRedisClient, FakeRedisClient } from '../testing/fake-redis-client';
@@ -136,5 +137,20 @@ describe('AdminAddressRegistryService', () => {
     setAdminAddresses('GADMIN1,GADMIN2');
     service = await build();
     expect(service.envAddressCount).toBe(2);
+  });
+
+  it('normalizes a differently-cased address written to Redis by another path (#1037)', async () => {
+    // A real Stellar ed25519 public key, since normalizeAdminAddress only recognizes casing
+    // variants of a decodable StrKey (matches the fixture used for the same normalization
+    // in admin.guard.spec.ts).
+    const canonical = Keypair.random().publicKey();
+    service = await build();
+    // Stands in for a value that entered Redis some way other than grant()/revoke() (which
+    // already normalize) — e.g. written directly via redis-cli with different casing.
+    await redis.sadd('admin:addresses:granted', canonical.toLowerCase());
+
+    await (service as unknown as { refresh(): Promise<void> }).refresh();
+
+    expect(service.isAdmin(canonical)).toBe(true);
   });
 });

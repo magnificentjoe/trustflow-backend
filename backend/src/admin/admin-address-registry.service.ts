@@ -118,8 +118,12 @@ export class AdminAddressRegistryService implements OnModuleInit, OnModuleDestro
         this.redis.smembers(REVOKED_KEY),
         this.redis.smembers(GRANTED_KEY),
       ]);
-      this.revoked = new Set(revokedList);
-      this.granted = new Set(grantedList);
+      // Every write path (revoke/restore/grant/revokeGrant) already stores a normalized
+      // address, but normalizing again here means a value that entered Redis some other
+      // way (e.g. written directly via redis-cli) still compares correctly against the
+      // normalized addresses isAdmin() checks it against (#1037).
+      this.revoked = new Set(revokedList.map(normalizeAdminAddress));
+      this.granted = new Set(grantedList.map(normalizeAdminAddress));
     } catch (err) {
       this.logger.error(
         'Failed to refresh admin address overrides from Redis; keeping last known state',
